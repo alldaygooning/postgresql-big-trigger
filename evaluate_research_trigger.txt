@@ -1,0 +1,78 @@
+create or replace function evaluate_research()
+    returns trigger as
+    $$
+    declare
+        selected_person person%rowtype;
+        fields_of_speciality varchar[];
+        expertise_buff double precision;
+
+
+
+        selected_question question%rowtype;
+
+        distance int;
+        min_distance int;
+        philosofical_debuff int;
+        field_complexity int;
+        question_type_modifier double precision;
+
+        question_solve_time double precision;
+        estimated_time double precision := 0;
+    begin
+        select * from person where person.id =
+            (select person_id from worker where worker.id = new.worker_id) into selected_person;
+
+
+
+        select array_agg(field_name) from scientist where scientist.person_id = selected_person.id into fields_of_speciality;
+
+        select get_number_of_questions() into new.number_of_questions;
+
+
+        for i in 1..new.number_of_questions loop
+            select * from question where question.id = (select get_random_question()) into selected_question;
+            min_distance := 1000;
+            for j in 1..array_length(fields_of_speciality, 1) loop
+                select field_length(fields_of_speciality[j], selected_question.field_name) into distance;
+                if distance < min_distance then
+                    min_distance := distance;
+                    select floor(expertise_level) from scientist
+                        where person_id = selected_person.id and scientist.field_name = fields_of_speciality[j] into expertise_buff;
+                end if;
+            end loop;
+
+            if (selected_question.philosofical) then
+                philosofical_debuff := 1;
+            else
+                philosofical_debuff := 0;
+            end if;
+
+            select complexity from field_hierarchy where field_hierarchy.name = selected_question.field_name into field_complexity;
+
+            if selected_question.type = 'polar'::question_type then
+                question_type_modifier := 0.5;
+            elseif selected_question.type = 'alternative'::question_type then
+                question_type_modifier := 0.75;
+            else
+                question_type_modifier := 1;
+            end if;
+
+            expertise_buff := 0.02*expertise_buff;
+            if expertise_buff > 0.5 then
+                expertise_buff := 0.5;
+            end if;
+
+            question_solve_time := 1*min_distance*(philosofical_debuff+1)*field_complexity*question_type_modifier*(1-expertise_buff);
+            estimated_time := estimated_time + question_solve_time;
+        end loop;
+        estimated_time = ceil(estimated_time);
+
+        new.elapsed_time = 0;
+        new.estimated_time = estimated_time;
+        new.status := 'in-progress';
+
+        raise notice '% is going to start working on this research soon! It will take % hours to complete.',selected_person.name, estimated_time;
+        return new;
+    end;
+    $$
+language plpgsql;

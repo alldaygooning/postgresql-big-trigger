@@ -1,0 +1,411 @@
+
+
+create or replace function field_length(start varchar(50), finish varchar(50))
+    returns int as
+    $$
+    declare
+        current varchar(50);
+        start_parents varchar[];
+        finish_parents varchar[];
+        common_parents varchar[];
+        i int := 0;
+    begin
+        if start = finish then
+            return 1;
+        end if;
+        current := start;
+        loop
+            start_parents := array_append(start_parents, current);
+            select parent into current from field_hierarchy where name=current;
+            exit when current is null;
+        end loop;
+        current := finish;
+        loop
+            finish_parents := array_append(finish_parents, current);
+            select parent into current from field_hierarchy where name=current;
+            exit when current is null;
+        end loop;
+        loop
+            if start_parents[array_length(start_parents, 1)-i] = finish_parents[array_length(finish_parents, 1)-i] then
+                common_parents := array_append(common_parents, start_parents[array_length(start_parents, 1)-i]);
+            else
+                exit;
+            end if;
+            i := i + 1;
+        end loop;
+        if array_length(finish_parents,1)=array_length(common_parents,1) then
+            return 1;
+        end if;
+        return (array_length(finish_parents,1)-array_length(common_parents,1)) +
+            (array_length(start_parents,1)-array_length(common_parents,1));
+    end;
+    $$
+language plpgsql;
+
+
+
+
+
+
+// Исчисления текущего дня
+
+
+
+
+create or replace function enforce_today()
+    returns trigger as
+    $$
+    begin
+        if (select count(*) from today group by current) = 1 then
+            raise exception 'Today is today and that shall not change!';
+        end if;
+    return new;
+    end;
+    $$
+language plpgsql;
+
+
+create trigger today_enforcement
+    before insert on today for each row execute function enforce_today();
+
+
+//Создание работяги
+
+create or replace function get_random_date()
+    returns date as
+    $$
+    declare
+        random_days integer;
+        random_date date;
+    begin
+        random_days := trunc(random() * (date '2015-12-31' - date '1960-01-01'));
+        random_date := date '1960-01-01' + random_days;
+        return random_date;
+    end;
+    $$
+language plpgsql immutable;
+
+
+
+create or replace function get_random_days_off()
+    returns week_day[] as
+    $$
+    declare
+        size int := floor(random() * 3) + 1;
+        days_off week_day[];
+        counter int := 1;
+        random_index int;
+        selected_week_day week_day;
+        week_days week_day[] := enum_range(null::week_day);
+    begin
+        days_off := '{}';
+        while counter <= size loop
+            random_index := floor(random() * 7)+1;
+            selected_week_day := week_days[random_index];
+            if not (selected_week_day = any(days_off)) then
+                days_off := array_append(days_off, selected_week_day);
+                counter := counter + 1;
+            end if;
+        end loop;
+        return days_off;
+    end;
+    $$
+language plpgsql immutable;
+
+
+
+
+
+create or replace function apply(person_id bigint, position_id int)
+    returns void as
+    $$
+    declare
+        fields_of_speciality varchar[];
+        required_field varchar(50);
+    begin
+        if not exists (select id from person where person.id=person_id) then
+            raise exception 'No such person with id: %!', person_id;
+        end if;
+
+        select array_agg(field_name) from scientist where scientist.person_id=$1 into fields_of_speciality;
+        select field_name into required_field from position where id = position_id;
+        if not (required_field = any(fields_of_speciality)) or fields_of_speciality is null then
+            raise exception 'Missing qualifications for person with id %: %', person_id, required_field;
+        end if;
+
+        if exists (select id from worker where worker.person_id=$1 and worker.position_id=$2) then
+            raise exception 'This person already works there!';
+        end if;
+
+        insert into worker(person_id, position_id) values (person_id, position_id);
+        raise notice 'Person with id % has successfully been hired for position %', person_id, position_id;
+    end;
+    $$
+language plpgsql;
+
+create or replace function fire(worker_id bigint)
+    returns void as
+    $$
+    begin
+        if not exists (select id from worker where id=worker_id) then
+            raise exception 'No such worker!';
+        end if;
+        delete from worker where id = $1;
+        raise notice 'Worker % fired successfully!', worker_id;
+    end;
+    $$
+language plpgsql;
+
+
+
+
+
+
+//Исследование
+
+create or replace function get_number_of_questions()
+    returns int as
+    $$
+    begin
+        return floor(random() * 8 + 9);
+    end;
+    $$
+language plpgsql immutable;
+
+
+create or replace function get_random_question()
+    returns int as
+    $$
+    declare
+        random_id int;
+    begin
+        select id into random_id from question order by random() limit 1;
+        return random_id;
+    end;
+    $$
+language plpgsql;
+
+
+create trigger research_evaluation before insert on research
+    for each row execute function evaluate_research();
+
+
+create or replace function get_calendar_link(year varchar(4))
+    returns text as
+    $$
+    begin
+        return concat('https://www.xmlcalendar.ru/data/ru/', year, '/calendar.xml');
+    end;
+    $$
+language plpgsql;
+
+
+create or replace function number_of_days_between(date1 date, date2 date)
+    returns int as
+    $$
+    begin
+        return (date2 - date1);
+    end;
+    $$
+language plpgsql;
+
+
+create or replace function is_expired(research_id int)
+    returns boolean as
+    $$
+    declare
+        selected_research research%rowtype;
+    begin
+        select * from research where research.id = research_id into selected_research;
+        if (selected_research.deadline < (select current from today)) then
+            return true;
+        end if;
+        return false;
+    end;
+    $$
+language plpgsql;
+
+
+
+create or replace function is_completed(research_id int)
+    returns boolean as
+    $$
+    declare
+        selected_research research%rowtype;
+    begin
+        select * from research where research.id = research_id into selected_research;
+        if selected_research.elapsed_time >= selected_research.estimated_time then
+            return true;
+        end if;
+        return false;
+    end;
+    $$
+language plpgsql;
+
+
+create or replace function give_bonus(worker_id int, precentage_amount int)
+    returns void as
+    $$
+    declare
+        selected_worker worker%rowtype;
+        selected_position position%rowtype;
+        bonus_pay int;
+
+    begin
+        select * from worker where worker.id = worker_id into selected_worker;
+        select * from position where position.id = selected_worker.position_id into selected_position;
+        if precentage_amount > 20 then
+            precentage_amount = 20;
+        end if;
+        bonus_pay := selected_position.base_offer_salary * ((precentage_amount::double precision)/100);
+        raise notice '% will receive bonus pay (+%) at the end of the month!',
+            (select name from person where person.id = selected_worker.person_id), bonus_pay;
+        update worker set bonus = bonus + bonus_pay where worker.id = worker_id;
+    end
+    $$
+language plpgsql;
+
+
+create or replace function give_fine(worker_id int)
+    returns void as
+    $$
+    declare
+        selected_worker worker%rowtype;
+    begin
+        select * from worker where worker.id = worker_id into selected_worker;
+        if selected_worker.fine >= 100 then
+            perform fire(worker_id);
+            raise notice '% has been fired due to negligence and poor work performance.',
+                (select name from person where person.id = selected_worker.person_id);
+            return;
+        end if;
+        update worker set fine = fine + 25 where worker.id=worker_id;
+        raise notice '% %% of %`s bonus will be dedacted at the end of the month!',
+            (select fine from worker where worker.id = worker_id), (select name from person where person.id=selected_worker.person_id);
+    end;
+    $$
+language plpgsql;
+
+create or replace function fire(worker_id int)
+    returns void as
+    $$
+    begin
+        delete from worker where worker.id = worker_id;
+    end;
+    $$
+language plpgsql;
+
+
+create or replace function update_researches()
+    returns trigger as
+    $$
+    begin
+        update research set status = 'failed'::research_status where worker_id is null and status = 'in-progress';
+        return new;
+    end;
+    $$
+language plpgsql;
+
+
+create trigger research_fail_update
+    after delete on worker for each row execute function update_researches();
+
+
+
+create or replace function reset_bonus_fine()
+    returns void as
+    $$
+    begin
+        update worker
+            set bonus = 0, fine = 0;
+    end;
+    $$
+language plpgsql;
+
+
+create or replace function increase_expertise(worker_id int, amount double precision)
+    returns void as
+    $$
+    declare
+        selected_worker worker%rowtype;
+        selected_position position%rowtype;
+        start_expertise int;
+        end_expertise int;
+        new_vacation_days int;
+    begin
+        select * from worker where worker.id = worker_id into selected_worker;
+        select * from position where position.id = selected_worker.position_id into selected_position;
+
+        select floor(expertise_level) from scientist
+            where scientist.field_name = selected_position.field_name and scientist.person_id = selected_worker.person_id into start_expertise;
+
+        update scientist set expertise_level = (expertise_level + amount)
+            where scientist.person_id = selected_worker.person_id
+                and scientist.field_name = selected_position.field_name;
+        select floor(expertise_level) from scientist
+            where scientist.field_name = selected_position.field_name and scientist.person_id = selected_worker.person_id into end_expertise;
+
+        if start_expertise <> end_expertise then
+            raise notice '% has increased expertise in %! % -> %',
+                (select name from person where person.id = selected_worker.person_id), selected_position.field_name, start_expertise, end_expertise;
+            new_vacation_days := 7 + end_expertise*2;
+            if new_vacation_days > 21 then
+                new_vacation_days := 21;
+            end if;
+            update worker set vacation_days = new_vacation_days where worker.id = worker_id;
+            update worker set vacation = (select get_random_vacation(new_vacation_days)) where worker.id = worker_id;
+        end if;
+    end;
+    $$
+language plpgsql;
+
+
+create or replace function get_working_today()
+    returns int[] as
+    $$
+    declare
+        workers int[];
+    begin
+        select array_agg(id) from worker where (select is_working_today(worker.id::int)) into workers;
+        return workers;
+    end;
+    $$
+language plpgsql;
+
+
+create or replace function get_random_vacation(number_of_days int)
+    returns daterange as
+    $$
+    declare
+        start_date date;
+        end_date date;
+    begin
+        start_date := (select current from today) + concat((floor(random() * 336) + 30)::text, ' day')::interval;
+        end_date := start_date + concat(number_of_days, ' day')::interval;
+        return daterange(start_date, end_date);
+    end;
+    $$
+language plpgsql;
+
+
+create or replace function get_xml_by_url(url text)
+    returns void as
+    $$
+    declare
+        command text := '/usr/bin/wget -qO - ' || url;
+    begin
+        execute 'copy temporary_xml(xml_data) from program ' || quote_literal(command);
+        perform xml_data from temporary_xml order by id;
+    end;
+    $$
+language plpgsql;
+
+
+create or replace function holiday(name text, year int, holiday_date date)
+    returns void as
+    $$
+    begin
+        insert into holiday(name, year, holiday_date) values(name, year, holiday_date);
+    end;
+    $$
+language plpgsql;

@@ -1,0 +1,185 @@
+CREATE TABLE HabitablePlace (
+habitablePlaceID BIGSERIAL NOT NULL PRIMARY KEY,
+name VARCHAR(50),
+population BIGINT CHECK (population >= 0),
+averageTmp DOUBLE PRECISION NOT NULL,
+atmosphericPressure DOUBLE PRECISION NOT NULL);
+
+create table habitableplacechange(
+changeid serial primary key not null,
+date timestamp not null,
+population bigint,
+averageTmp double precision,
+atmosphericPressure double precision,
+habitableplaceid bigint not null,
+foreign key (habitableplaceid) references habitableplace(habitableplaceid));
+
+CREATE TABLE Person(
+personID BIGSERIAL NOT NULL PRIMARY KEY,
+name VARCHAR(50) NOT NULL,
+birthDate DATE NOT NULL,
+habitablePlaceID BIGINT NOT NULL,
+salary int check(salary >= 0),
+FOREIGN KEY (habitablePlaceID) REFERENCES HabitablePlace(habitablePlaceID));
+
+CREATE TABLE Profession(
+professionID BIGSERIAL NOT NULL PRIMARY KEY,
+name VARCHAR(50) NOT NULL,
+UNIQUE(name),
+degree BOOLEAN NOT NULL,
+importance INT CHECK(importance >= 1 AND importance <= 10),
+subject VARCHAR(100));
+
+CREATE TABLE WorkPlace(
+workPlaceID BIGSERIAL NOT NULL PRIMARY KEY,
+name VARCHAR(50) NOT NULL,
+employeeCount INT CHECK(employeeCount >= 1),
+capitalization INT);
+
+CREATE TABLE Position(
+positionID BIGSERIAL NOT NULL PRIMARY KEY,
+name VARCHAR(50),
+workPlaceID BIGINT NOT NULL,
+professionID BIGINT NOT NULL,
+baseSalary INT CHECK (baseSalary >= 0),
+expertiseBonus INT CHECK (expertiseBonus >= 0),
+FOREIGN KEY (workPlaceID) REFERENCES WorkPlace(workPlaceID),
+FOREIGN KEY (professionID) REFERENCES Profession(professionID)
+);
+
+CREATE TABLE Candidate(
+candidateID BIGSERIAL NOT NULL PRIMARY KEY,
+personID BIGINT NOT NULL,
+positionID BIGINT NOT NULL,
+FOREIGN KEY (personID) REFERENCES Person(personID),
+FOREIGN KEY (positionID) REFERENCES Position(positionID)
+);
+
+CREATE TYPE questionType AS ENUM ('закрытый', 'открытый', 'альтернативный');
+
+CREATE TABLE Question(
+questionID BIGSERIAL NOT NULL PRIMARY KEY,
+theme VARCHAR(50) NOT NULL,
+questionText VARCHAR(50) NOT NULL,
+answer VARCHAR(50),
+type questionType NOT NULL
+);
+
+CREATE TABLE QuestionPerson(
+PRIMARY KEY(personID, questionID),
+personID BIGINT NOT NULL,
+questionID BIGINT NOT NULL,
+FOREIGN KEY(personID) REFERENCES Person(personID),
+FOREIGN KEY(questionID) REFERENCES Question(questionID)
+);
+
+CREATE TABLE Workforce(
+personID BIGINT NOT NULL,
+positionID BIGINT NOT NULL,
+occupationTime int check(occupationTime>=0),
+FOREIGN KEY(personID) REFERENCES Person(personID),
+FOREIGN KEY(positionID) REFERENCES Position(positionID),
+PRIMARY KEY(personID, positionID)
+);
+
+CREATE TABLE Specialist(
+personID BIGINT NOT NULL,
+professionID BIGINT NOT NULL,
+expertiseYears INT,
+FOREIGN KEY(personID) REFERENCES Person(personID),
+FOREIGN KEY(professionID) REFERENCES Profession(professionID),
+PRIMARY KEY(personID, professionID)
+);
+
+INSERT INTO HabitablePlace(
+name,
+population,
+averageTmp,
+atmosphericPressure)
+VALUES
+('Земля', 8100000000, 14.5, 101.325),
+('Луна', 0, -86, 0.000000000000003);
+
+
+ALTER TABLE HabitablePlace ADD CONSTRAINT unique_name UNIQUE (name);
+INSERT INTO Person(
+name,
+birthDate,
+habitablePlaceID
+)VALUES
+('Грант', DATE '1970-10-10', (SELECT habitablePlaceID FROM HabitablePlace WHERE name='Земля')),
+('Никита', DATE '2006-02-14', (SELECT habitablePlaceID FROM HabitablePlace WHERE name='Земля')),
+('Работяга', DATE '1000-03-03',(SELECT habitablePlaceID FROM HabitablePLACE WHERE name='Земля'));
+
+INSERT INTO Profession(
+name,
+degree,
+importance,
+subject
+)VALUES
+('палеонтолог', true, 6, 'Изучение исчезнувших форм жизни'),
+('дворник', false, 6, 'Уборка улиц'),
+('заводчанин', true, 6, 'Вкалывать на предприятии');
+
+INSERT INTO Workplace(
+name,
+employeeCount,
+capitalization
+)VALUES
+('Компания зла', 666, null),
+('ИТМО', 1000, 300000000 );
+
+INSERT INTO Position(
+name,
+workplaceid,
+professionid,
+basesalary,
+expertisebonus
+)VALUES
+('Старший палеонтолог',(SELECT workplaceid from workplace WHERE name='Компания зла'),(SELECT professionid from profession WHERE name='палеонтолог'), 1000, 200),
+('Исполняющий уборку',(SELECT workplaceid from workplace WHERE name='ИТМО'), (SELECT professionid from profession WHERE name='дворник'), 400, 0),
+('Слесарь', (select workplaceid from workplace where name='Компания зла'), (select professionid from profession where name='заводчанин'), 800, 50),
+('Младший ученый', (SELECT workplaceid from workplace WHERE name='ИТМО'), (SELECT professionid from profession WHERE name='палеонтолог'), 800, 200);
+
+insert into candidate(
+personid,
+positionid
+)
+values
+(1, 1),
+(1, 3);
+
+insert into question(
+theme,
+questionText,
+answer,
+type
+)values
+('погода', 'Как меняется погода?', null, 'открытый'),
+('исчезновение леса', 'Куда девается лес?!', null, 'открытый'),
+('потепление климата', 'Почему климат теплеет?!?!?!?', null, 'открытый');
+
+insert into questionperson(
+personid,
+questionid
+)values
+(1, 1),
+(2, 1),
+(3, 1),
+(3, 3);
+
+insert into specialist(
+personid,
+professionid,
+expertiseYears
+)values
+(1, 1, 15),
+(3, 3, 30);
+
+insert into workforce(
+personid,
+positionid,
+occupationTime
+)values
+(1, 1, 3),
+(3, 3, 30);

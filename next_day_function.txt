@@ -1,0 +1,110 @@
+
+
+create or replace function next_day()
+    returns void as
+    $$
+    declare
+        selected_today today%rowtype;
+        previous_month int;
+        next_month int;
+        week_days week_day[] := (select enum_range (null::week_day));
+    begin
+        select * from today into selected_today;
+
+        previous_month := extract(month from selected_today.current);
+        update today set current = (selected_today.current + interval '1 day');
+
+
+        for i in 1..array_length(week_days,1) loop
+            if selected_today.day_of_week = 'sunday' then
+                update today set day_of_week = week_days[1];
+                exit;
+            elseif week_days[i] = selected_today.day_of_week then
+                update today set day_of_week = week_days[i+1];
+                exit;
+            end if;
+        end loop;
+        perform progress_research();
+        select * from today into selected_today;
+        next_month := extract(month from selected_today.current);
+
+        raise notice 'Current date: %, %', selected_today.current, selected_today.day_of_week;
+
+        if previous_month <> next_month then
+            perform calculate_salaries();
+            perform reset_bonus_fine();
+            raise notice 'Salaries have been calculated and sent to all employees!';
+        end if;
+    end;
+    $$
+language plpgsql;
+
+create or replace function progress_research()
+    returns void as
+    $$
+    declare
+        research_inprogress int[];
+        selected_research research%rowtype;
+        selected_worker worker%rowtype;
+        researcher_name varchar(50);
+        working boolean;
+    begin
+
+        select array_agg(id) from research
+            where (research.status = 'in-progress') into research_inprogress;
+
+        if research_inprogress is null then
+            return;
+        end if;
+
+        for i in 1..array_length(research_inprogress, 1) loop
+            select * from research where research.id = research_inprogress[i] into selected_research;
+            select * from worker where selected_research.worker_id = worker.id into selected_worker;
+
+
+            select name from person where person.id=selected_worker.person_id into researcher_name;
+
+            if (select is_working_today(selected_worker.id::int)) then
+                update research
+                    set elapsed_time = elapsed_time + 8 where research.id = selected_research.id;
+                working := true;
+            else
+                raise notice 'No work has been done on research №%', selected_research.id;
+                working := false;
+            end if;
+
+            if is_completed(selected_research.id) then
+                update research
+                    set status = 'completed'::research_status where research.id = selected_research.id;
+                raise notice '% has successfully completed research №%. Research has finished % days ahead of schedule.',
+                    researcher_name, selected_research.id, number_of_days_between((select current from today), selected_research.deadline);
+
+                perform give_bonus(selected_research.worker_id, number_of_days_between((select current from today), selected_research.deadline)*2);
+                perform increase_expertise(selected_research.worker_id, (selected_research.number_of_questions::numeric)/10);
+
+                continue;
+            end if;
+
+            if is_expired(selected_research.id) then
+                update research
+                    set status = 'failed'::research_status where research.id = selected_research.id;
+                raise notice '% failed to meet the deadline on research №%.', researcher_name,selected_research.id;
+
+                perform give_fine(selected_research.worker_id);
+
+                continue;
+            end if;
+
+            if (working) then
+                raise notice '% made progress on research №%. Completion: % %% + % %% -> % %%',
+                    researcher_name, selected_research.id,
+                    round(100*(selected_research.elapsed_time/selected_research.estimated_time)::numeric, 2),
+                    round(100*(8/selected_research.estimated_time)::numeric, 2),
+                    round(100*((selected_research.elapsed_time+8)/selected_research.estimated_time)::numeric, 2);
+                end if;
+        end loop;
+    end;
+    $$
+language plpgsql;
+
+

@@ -1,0 +1,43 @@
+create or replace function calculate_salary(person_id bigint)
+    returns int as
+    $$
+    declare
+        workers int[];
+        selected_position position%rowtype;
+        selected_worker worker%rowtype;
+        salary double precision := 0;
+    begin
+        select array_agg(id) from worker where worker.person_id = $1 into workers;
+        if array_length(workers, 1) = 0 or workers is null then
+            return 0;
+        end if;
+
+        for i in 1..array_length(workers, 1) loop
+            select * from worker where worker.id = workers[i] into selected_worker;
+            select * from position where position.id = selected_worker.position_id into selected_position;
+            salary := salary + selected_position.base_offer_salary + (selected_worker.bonus * ((100 - selected_worker.fine)::numeric/100)) + ceil(
+                (select expertise_level from scientist where scientist.person_id = selected_worker.person_id
+                    and scientist.field_name = selected_position.field_name));
+        end loop;
+        return salary;
+    end;
+    $$
+language plpgsql;
+
+
+
+create or replace function calculate_salaries()
+    returns void as
+    $$
+    declare
+        people bigint[];
+    begin
+        select array_agg(id) from person into people;
+        for i in 1..array_length(people, 1) loop
+            update person set salary = (select calculate_salary(people[i])) where person.id = people[i];
+        end loop;
+    end;
+    $$
+language plpgsql;
+
+

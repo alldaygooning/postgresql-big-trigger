@@ -1,0 +1,2 @@
+drop table if exists habitableplace, person, profession, workplace, position, candidate, question, questionperson, specialist, workforce, habitableplacechange cascade;
+drop type if exists questiontype;

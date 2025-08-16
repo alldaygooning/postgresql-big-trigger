@@ -1,0 +1,162 @@
+ 
+create table field_hierarchy(
+    id serial primary key not null,
+    name varchar(50) not null unique,
+    complexity int not null check(complexity>0),
+    parent varchar(50));
+
+
+insert into field_hierarchy(name, complexity) values
+    ('natural science', 1);
+insert into field_hierarchy(name, complexity, parent) values
+    ('earth science', 2, 'natural science'),
+    ('geology', 3, 'earth science'),
+    ('paleontology', 4, 'geology'),
+    ('vertebrate paleontology', 5, 'paleontology'),
+    ('invertebrate paleontology', 5, 'paleontology'),
+    ('physics', 2, 'natural science'),
+    ('astrophysics', 3, 'physics'),
+    ('cosmology', 4, 'astrophysics'),
+    ('optics', 3, 'physics'),
+    ('thermodynamics', 3, 'physics'),
+    ('chemistry', 2, 'natural science'),
+    ('organic chemistry', 3, 'chemistry'),
+    ('biochemistry', 4, 'organic chemistry'),
+    ('inorganic chemistry', 3, 'chemistry'),
+    ('biology', 2, 'natural science'),
+    ('botany', 3, 'biology'),
+    ('zoology', 3, 'biology'),
+    ('entomology', 4, 'zoology'),
+    ('ornithology', 4, 'zoology'),
+    ('mathematics', 2, 'natural science'),
+    ('algebra', 3, 'mathematics'),
+    ('calculus', 3, 'mathematics'),
+    ('geometry', 3, 'mathematics');
+
+
+create type question_type as enum ('open', 'polar', 'alternative');
+
+create table question(
+    id serial primary key not null,
+    question_text text not null,
+    field_name varchar(50) default 'natural science',
+    philosofical boolean default 'false',
+    type question_type not null);
+
+
+
+
+create type week_day as enum ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday');
+
+create table today(
+    current date not null,
+    day_of_week week_day not null);
+
+
+
+
+create table person(
+    id bigserial primary key not null,
+    name varchar(50) not null,
+    birthdate date generated always as (get_random_date()) stored,
+    salary int default 0);
+
+create table scientist(
+    id serial primary key not null,
+    person_id bigint not null,
+    field_name varchar(50) not null,
+    expertise_level double precision default 0,
+    foreign key (person_id) references person(id),
+    foreign key (field_name) references field_hierarchy(field_name)
+);
+
+
+create table workplace(
+    id serial primary key not null,
+    name varchar(50) not null,
+    employee_count int default 0,
+    capital int);
+
+create table position(
+    id serial primary key not null,
+    workplace_id int not null,
+    field_name varchar(50) not null,
+    base_offer_salary int not null,
+    expertise_bonus int default 0,
+    foreign key (workplace_id) references workplace(id),
+    foreign key (field_name) references field_hierarchy(name));
+
+insert into position(workplace_id, field_name, base_offer_salary, expertise_bonus) values
+    (1, 'paleontology', 30000, 500),
+    (1, 'ornithology', 34500, 1000),
+    (2, 'paleontology', 29900, 550);
+
+
+
+create table worker(
+    worker_id bigserial primary key not null,
+    person_id bigint not null,
+    position_id int not null,
+    days_off week_day[] generated always as (get_random_days_off()) stored,
+    vacation_days int default 0,
+    vacation daterange,
+    bonus int default 0,
+    fine int default 0;
+    foreign key (position_id) references position(id),
+    foreign key (person_id) references person(id));
+
+
+
+
+// Вопросы
+insert into question(field_name, question_text, type) values
+    ('natural sciences', 'Is natural sciences a branch of science that studies the natural world?', 'polar'),
+('earth sciences', 'Is earth sciences a field that focuses on the study of the Earth''s physical structure and substance?', 'polar'),
+('geology', 'Is geology the branch of earth science that deals with the study of the solid Earth and the processes by which rocks change?', 'polar'),
+('paleontology', 'Is paleontology a scientific discipline that involves the study of fossils to understand life in ancient times?', 'polar'),
+('vertebrate paleontology', 'Is vertebrate paleontology a specific area of paleontology that focuses on the study of ancient vertebrates?', 'polar'),
+('physics', 'Is physics the branch of science that deals with the study of matter, energy, motion, and force?', 'polar'),
+('astrophysics', 'Is astrophysics the field of physics that focuses on the study of celestial objects and phenomena?', 'polar'),
+('cosmology', 'Is cosmology the scientific discipline that studies the origin, evolution, and eventual fate of the universe?', 'polar'),
+('optics', 'Is optics the branch of physics that deals with the behavior and properties of light?', 'polar'),
+('thermodynamics', 'Is thermodynamics the branch of physics that deals with the relationships and conversions between heat and other forms of energy?', 'polar'),
+('chemistry', 'Is chemistry the branch of science that deals with the composition, structure, properties, and reactions of matter?', 'polar'),
+('organic chemistry', 'Is organic chemistry the field of chemistry that focuses on the study of compounds containing carbon?', 'polar'),
+('biochemistry', 'Is biochemistry the scientific discipline that studies the chemical processes and substances that occur within living organisms?', 'polar'),
+('inorganic chemistry', 'Is inorganic chemistry the field of chemistry that deals with compounds that do not contain carbon-hydrogen bonds?', 'polar'),
+('biology', 'Is biology the scientific study of life and living organisms?', 'polar'),
+('botany', 'Is botany the branch of biology that focuses on the study of plants?', 'polar'),
+('zoology', 'Is zoology the scientific discipline that studies animals and their behavior?', 'polar'),
+('ornithology', 'Is ornithology the specific area of zoology that focuses on the study of birds?', 'polar'),
+('mathematics', 'Is mathematics the field of study that deals with numbers, quantities, shapes, and patterns?', 'polar'),
+('algebra', 'Is algebra the branch of mathematics that deals with symbols and the rules for manipulating those symbols?', 'polar'),
+('calculus', 'Is calculus the field of mathematics that focuses on the study of change and motion?', 'polar'),
+('geometry', 'Is geometry the branch of mathematics that deals with shapes, sizes, and properties of space?', 'polar');
+
+
+
+
+create type research_status as enum ('in-progress', 'failed', 'assigned', 'completed');
+
+create table research(
+    id serial primary key not null,
+    deadline date not null,
+    number_of_questions int generated always as (get_number_of_questions()) stored,
+    status research_status default 'assigned',
+    worker_id int,
+    foreign key (worker_id) references worker(id) on delete set null,
+    estimated_time double precision
+    elapsed_time double precision);
+
+
+
+create table temporary_xml(
+    id serial primary key not null,
+    xml_data text not null);
+
+
+create table holiday(
+    id serial primary key not null,
+    holiday_date date not null,
+    year int not null,
+    name text not null);

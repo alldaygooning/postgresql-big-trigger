@@ -1,0 +1,76 @@
+create or replace function evaluate_research()
+    returns trigger as
+    $$
+    declare
+        fields_of_speciality varchar[];
+        question_id int;
+        question_field varchar;
+        distance int;
+        min_distance int;
+        field_complexity int;
+        philosofical_debuff int;
+        question_type_buff double precision;
+        expertise_buff double precision;
+        question_solve_time double precision;
+        estimated_time double precision := 0;
+    begin
+        select get_number_of_questions() into new.number_of_questions;
+        select array_agg(field_name) from scientist where person_id = (select person_id from worker where worker.id = new.worker_id) into fields_of_speciality;
+        for i in 1..new.number_of_questions loop
+            select get_random_question() into question_id;
+            select field_name into question_field from question where question_id=question.id;
+            raise notice '% vs %', question_field, fields_of_speciality;
+            min_distance := 10000;
+            for j in 1..array_length(fields_of_speciality, 1) loop
+                select field_length(fields_of_speciality[j], question_field) into distance;
+                if distance < min_distance then
+                    min_distance := distance;
+                    select floor(expertise_level) from scientist where person_id =
+                        (select person_id from worker where worker.id = new.worker_id) and scientist.field_name = fields_of_speciality[j] into expertise_buff;
+                end if;
+            end loop;
+
+            if (select philosofical from question where id = question_id) then
+                philosofical_debuff := 1;
+            else
+                philosofical_debuff := 0;
+            end if;
+
+            select complexity into field_complexity from field_hierarchy where name = question_field;
+
+            if (select type from question where question.id = question_id) = 'polar'::question_type then
+                question_type_buff := 0.5;
+            elseif (select type from question where question.id = question_id) = 'alternative'::question_type then
+                question_type_buff := 0.75;
+            else
+                question_type_buff := 1;
+            end if;
+
+            expertise_buff := 0.02*expertise_buff;
+            if expertise_buff > 0.5 then
+                expertise_buff := 0.5;
+            end if;
+
+            question_solve_time := 1*min_distance*(philosofical_debuff+1)*field_complexity*question_type_buff*(1-expertise_buff);
+            estimated_time := estimated_time + question_solve_time;
+            raise notice 'params: %, %, %, %', min_distance, philosofical_debuff, field_complexity, question_type_buff;
+            raise notice 'estimated question time: %', question_solve_time;
+            raise notice 'min_distance:%', min_distance;
+            raise notice '--------';
+        end loop;
+        estimated_time = ceil(estimated_time);
+        raise notice '%', new.deadline;
+        raise notice 'eta: %', estimated_time;
+
+        new.elapsed_time = 0;
+        new.estimated_time = estimated_time;
+        new.status := 'in-progress';
+
+        return new;
+    end;
+    $$
+language plpgsql;
+
+
+
+

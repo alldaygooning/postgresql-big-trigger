@@ -1,0 +1,45 @@
+create or replace function is_working_today(worker_id int)
+    returns boolean as
+    $$
+    declare
+        selected_worker worker%rowtype;
+        selected_today today%rowtype;
+        selected_person person%rowtype;
+    begin
+        select * from worker where worker.id = worker_id into selected_worker;
+        select * from today into selected_today;
+        select * from person where person.id = selected_worker.person_id into selected_person;
+
+
+        if selected_worker.vacation @> selected_today.current then
+            raise notice '% was on a vacation.',
+                selected_person.name;
+            return false;
+        end if;
+
+        if extract(month from selected_today.current) = extract(month from selected_person.birthdate)
+            and extract(day from selected_today.current) = extract(day from selected_person.birthdate) then
+            raise notice 'It was %`s birthday! Happy birthday!',
+                selected_person.name;
+            return false;
+        end if;
+
+        if selected_today.day_of_week = any(selected_worker.days_off) then
+            raise notice 'It was %`s day off.',
+                selected_person.name;
+            return false;
+        end if;
+
+        if selected_today.current = any(select holiday_date from holiday) then
+            raise notice '% is not working today due to %', selected_person.name,
+                (select name from holiday where holiday_date = selected_today.current);
+            return false;
+        end if;
+
+
+
+        return true;
+    end;
+    $$
+language plpgsql;
+

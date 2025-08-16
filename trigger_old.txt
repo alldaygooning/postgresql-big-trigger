@@ -1,0 +1,163 @@
+
+
+
+
+//Функция логирования + триггер
+
+create or replace function log_change()
+    returns trigger as
+    $$
+    begin
+        if NEW.habitableplaceid not in (select habitableplaceid from habitableplace) then
+            raise exception 'Места под номером % не существует!', NEW.habitableplaceid;
+        end if;
+
+
+        if NEW.population is not null then
+            update habitableplace
+            set population = NEW.population
+            where habitableplaceid = NEW.habitableplaceid;
+        end if;
+
+        if new.averagetmp is not null then
+            update habitableplace
+            set averagetmp = new.averagetmp
+            where habitableplaceid = new.habitableplaceid;
+        end if;
+
+        if new.atmosphericpressure is not null then
+            update habitableplace
+            set atmosphericpressure = new.atmosphericpressure
+            where habitableplaceid = new.habitableplaceid;
+        end if;
+
+        return new;
+
+    end;
+    $$
+language plpgsql;
+
+create trigger place_change before insert on habitableplacechange
+    for each row execute function log_change();
+
+create or replace function change(id bigint, population bigint default null,
+    avgtmp double precision default null, atmsprs double precision default null)
+    returns void as
+    $$
+    begin
+        insert into habitableplacechange(habitableplaceid, population, averagetmp, atmosphericpressure, date)
+            values (id, population, avgtmp, atmsprs, current_timestamp);
+    end;
+    $$
+language plpgsql;
+
+
+
+//Функция расчета заработной платы + триггер на запись значения заработной платы в person
+
+create or replace function calculate_salary(id bigint)
+    returns int as
+    $$
+    declare total int := 0;
+    position_record record;
+    person_record record;
+    current_position record;
+    declare years int;
+    begin
+        select * into person_record from person where personid=id;
+        for position_record in (select positionid from workforce where personid=id)
+        loop
+            select * into current_position from position where positionid = position_record.positionid;
+            total = total + current_position.baseSalary;
+
+            select expertiseyears into years from specialist
+                where personid=id and professionid=current_position.professionid;
+            if years is null then
+                years = 0;
+            end if;
+            total = total + (current_position.expertisebonus * years);
+        end loop;
+    return total;
+    end;
+    $$
+language plpgsql;
+
+
+
+
+
+create trigger workforce_change after insert or delete on workforce
+    for each row execute function update_salary();
+
+
+//Добавить или удалить запись в workforce;
+
+create or replace function hire(person_id int, position_id int, occupationtime int default 0)
+    returns void as
+    $$
+    begin
+        insert into workforce(personid, positionid, occupationtime) values(person_id, position_id, occupationtime);
+        raise notice '% нанят на должность "%"',(select name from person where personid=person_id),
+            (select name from position where positionid = position_id);
+    end;
+    $$
+language plpgsql;
+
+
+create or replace function fire(person_id integer, position_id integer)
+    returns void as
+    $$
+    begin
+        delete from workforce where personid=person_id and positionid=position_id;
+        raise notice '% уволен с должности "%"',(select name from person where personid=person_id),
+            (select name from position where positionid = position_id);
+    end;
+    $$
+language plpgsql;
+
+
+//Функция поиска триггеров
+
+create or replace function getTriggers()
+    returns table(table_name text, trigger_name text) as
+    $$
+    begin
+        return query select
+            information_schema.triggers.event_object_table::text as table_name,
+            information_schema.triggers.trigger_name::text
+        from information_schema.triggers;
+    end;
+    $$
+language plpgsql;
+
+
+
+//Создание аудит-таблицы
+
+create table audit(
+    id serial primary key,
+    time timestamp default current_timestamp,
+    username varchar(50) default session_user,
+    event varchar(50) not null,
+    command text not null);
+
+create or replace function log_audit()
+    returns event_trigger as
+    $$
+    begin
+        insert into audit(event, command) values (TG_EVENT, TG_TAG);
+    end;
+    $$
+language plpgsql;
+
+create event trigger audit_logger
+    on ddl_command_end execute function log_audit();
+
+
+
+
+
+
+
+
+
